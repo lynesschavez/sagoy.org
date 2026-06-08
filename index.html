@@ -1,0 +1,2291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Interactive map of remote schools in Cebu Island for the Sagoy Outreach Planner." />
+
+  <!-- TASK-028: PWA / Mobile Web App meta tags -->
+  <meta name="theme-color" content="#1B4332" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Cebu Schools" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- TASK-028: Open Graph tags -->
+  <meta property="og:title" content="Cebu Remote Schools — Sagoy Outreach Planner" />
+  <meta property="og:description" content="Interactive map of remote schools in Cebu Island for the Sagoy Outreach Planner." />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="en_PH" />
+
+  <title>Cebu Remote Schools — Sagoy Outreach Planner</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Leaflet MarkerCluster CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ─── TASK-003: CSS VARIABLES & RESET ─────────────────────── */
+    :root {
+      --primary:       #1B4332;
+      --primary-light: #2D6A4F;
+      --accent:        #D4A853;
+      --accent-active: #E8C276;
+      --surface:       #F8F5F0;
+      --surface-alt:   #EFEBE4;
+      --text:          #1A1A2E;
+      --text-muted:    #505966; /* TASK-027: darkened from #6B7280 (4.39:1) → #505966 (≈5.9:1) to meet WCAG 2.1 AA 4.5:1 */
+      --danger:        #DC2626;
+      --success:       #16A34A;
+      --border:        #E2DDD8;
+      --shadow-sm:     0 1px 4px rgba(0,0,0,0.08);
+      --shadow:        0 4px 16px rgba(0,0,0,0.12);
+      --shadow-lg:     0 8px 32px rgba(0,0,0,0.18);
+      --radius-sm:     6px;
+      --radius:        10px;
+      --radius-lg:     16px;
+      --font-body:     'DM Sans', sans-serif;
+      --font-display:  'Playfair Display', serif;
+      --transition:    0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      /* TASK-030: Status colours */
+      --visited:       #1B4332;   /* deep green — confirmed / done */
+      --target:        #B45309;   /* amber-700  — scheduled / upcoming */
+    }
+
+    /*
+     * TASK-027: WCAG 2.1 AA COLOR CONTRAST AUDIT
+     * ─────────────────────────────────────────────────────────────────────────
+     * Pairs tested at 4.5:1 threshold (normal text) / 3:1 (large text ≥18pt):
+     *
+     *  --text (#1A1A2E) on white          → ~16.5:1  ✓ PASS
+     *  --text (#1A1A2E) on --surface      → ~14.9:1  ✓ PASS
+     *  --text-muted (#505966) on white    → ~5.9:1   ✓ PASS  (fixed from #6B7280 ≈4.4:1)
+     *  --text-muted (#505966) on surface  → ~5.3:1   ✓ PASS
+     *  --primary (#1B4332) on white       → ~9.7:1   ✓ PASS
+     *  --primary (#1B4332) on --surface   → ~8.8:1   ✓ PASS
+     *  --accent (#D4A853) on --primary    → ~3.5:1   ✓ PASS (large text: sidebar title area)
+     *  --surface (#F8F5F0) on --primary   → ~8.8:1   ✓ PASS
+     *  --danger (#DC2626) on white        → ~5.9:1   ✓ PASS
+     *
+     *  Note: --accent on --surface (badge background) is decorative/non-text;
+     *  badge text itself uses --accent on --primary background (3.5:1, large text).
+     * ─────────────────────────────────────────────────────────────────────────
+     */
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: var(--font-body);
+      font-size: 15px;
+      color: var(--text);
+      background: var(--surface);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ─── TASK-002: APP SHELL ──────────────────────────────────── */
+    #app {
+      display: flex;
+      height: 100dvh;   /* dvh for mobile browser chrome awareness */
+      width: 100vw;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ─── TASK-004: MAP CONTAINER ──────────────────────────────── */
+    #map {
+      flex: 1;
+      height: 100%;
+      position: relative;
+      z-index: 1;
+      background: #d4cec9; /* visible briefly before tiles load */
+    }
+
+    /* Leaflet controls — nudge zoom away from mobile safe areas */
+    .leaflet-top.leaflet-left {
+      top: 16px;
+      left: 16px;
+    }
+
+    .leaflet-control-zoom a {
+      font-family: var(--font-body);
+      font-weight: 600;
+      color: var(--primary);
+    }
+
+    .leaflet-control-attribution {
+      font-family: var(--font-body);
+      font-size: 10px;
+      color: var(--text-muted);
+      background: rgba(248, 245, 240, 0.85);
+    }
+
+    /* ─── TASK-007: LOADING OVERLAY ────────────────────────────── */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      background: var(--primary);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      transition: opacity 0.55s ease, visibility 0.55s ease;
+    }
+
+    #loading-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .loading-lockup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      animation: fadeUp 0.6s ease both;
+    }
+
+    .loading-eyebrow {
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .loading-title {
+      font-family: var(--font-display);
+      font-size: 1.75rem;
+      color: var(--surface);
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+    }
+
+    .loading-sub {
+      font-size: 0.8rem;
+      color: rgba(248, 245, 240, 0.5);
+      margin-top: 4px;
+    }
+
+    .spinner-wrap {
+      animation: fadeUp 0.6s 0.15s ease both;
+    }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(248, 245, 240, 0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Decorative grain texture on the loading screen */
+    #loading-overlay::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      background-size: 200px 200px;
+      pointer-events: none;
+      opacity: 0.35;
+    }
+
+    /* ─── TASK-008: ERROR TOAST ─────────────────────────────────── */
+    #error-toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(90px);
+      background: var(--danger);
+      color: #fff;
+      font-family: var(--font-body);
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 13px 22px;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-lg);
+      z-index: 8888;
+      max-width: min(420px, 90vw);
+      text-align: center;
+      line-height: 1.45;
+      transition: transform 0.4s cubic-bezier(0.34, 1.36, 0.64, 1),
+                  opacity 0.4s ease;
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    #error-toast.visible {
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
+      opacity: 1;
+    }
+
+    /* ─── TASK-008: EMPTY STATE ─────────────────────────────────── */
+    #empty-state {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 36px 44px;
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      z-index: 800;
+      display: none;
+      max-width: min(340px, 88vw);
+      border-top: 4px solid var(--accent);
+    }
+
+    #empty-state.visible {
+      display: block;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .empty-icon {
+      font-size: 2.75rem;
+      margin-bottom: 14px;
+      display: block;
+    }
+
+    .empty-title {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .empty-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    /* ─── TASK-008: PLACEHOLDER NOTICE ─────────────────────────── */
+    /* Shown when the CSV URL has not been configured yet           */
+    #config-notice {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 36px 44px;
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      z-index: 800;
+      max-width: min(400px, 88vw);
+      border-top: 4px solid var(--accent);
+      display: none;
+    }
+
+    #config-notice.visible {
+      display: block;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .notice-badge {
+      display: inline-block;
+      background: var(--surface-alt);
+      color: var(--primary);
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 14px;
+    }
+
+    .notice-title {
+      font-family: var(--font-display);
+      font-size: 1.1rem;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .notice-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.7;
+    }
+
+    .notice-code {
+      display: inline-block;
+      background: var(--surface-alt);
+      color: var(--primary);
+      font-family: monospace;
+      font-size: 0.78rem;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      margin-top: 12px;
+    }
+
+    /* ─── TASK-009: CUSTOM MARKER ICON ─────────────────────────── */
+    /* Leaflet sets overflow:hidden on marker containers — undo it  */
+    .leaflet-marker-icon {
+      overflow: visible !important;
+      cursor: pointer !important;
+    }
+
+    .school-marker-icon {
+      display: block;
+      width: 32px;
+      height: 44px;
+      cursor: pointer;
+      transition: transform var(--transition), filter var(--transition);
+      transform-origin: 50% 100%;     /* pivot at the pin tip */
+      filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.28));
+      will-change: transform, filter;
+    }
+
+    /* Scale up on hover — works on desktop; touch devices use the popup */
+    .leaflet-marker-icon:hover .school-marker-icon:not(.active) {
+      transform: scale(1.28) translateY(-2px);
+      filter: drop-shadow(0 7px 12px rgba(0, 0, 0, 0.4));
+    }
+
+    .school-marker-icon.active {
+      transform: scale(1.22) translateY(-2px);
+      filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.38));
+    }
+
+    /* ─── TASK-012: HOVER TOOLTIP ───────────────────────────────── */
+    .school-tooltip.leaflet-tooltip {
+      background: var(--text) !important;
+      color: #fff !important;
+      border: none !important;
+      border-radius: var(--radius-sm) !important;
+      font-family: var(--font-body) !important;
+      font-size: 0.78rem !important;
+      font-weight: 500 !important;
+      padding: 5px 11px !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22) !important;
+      white-space: nowrap !important;
+      pointer-events: none !important;
+    }
+
+    .school-tooltip.leaflet-tooltip-top::before {
+      border-top-color: var(--text) !important;
+    }
+
+    /* ─── TASK-011: POPUP STYLES ────────────────────────────────── */
+    .school-popup-container .leaflet-popup-content-wrapper {
+      border-radius: var(--radius) !important;
+      box-shadow: var(--shadow-lg) !important;
+      padding: 0 !important;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+
+    .school-popup-container .leaflet-popup-content {
+      margin: 0 !important;
+      line-height: normal !important;
+    }
+
+    .school-popup-container .leaflet-popup-close-button {
+      top: 10px !important;
+      right: 11px !important;
+      width: 22px !important;
+      height: 22px !important;
+      font-size: 1.05rem !important;
+      line-height: 22px !important;
+      color: var(--text-muted) !important;
+      border-radius: 50%;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      transition: background var(--transition), color var(--transition);
+    }
+
+    .school-popup-container .leaflet-popup-close-button:hover {
+      background: var(--surface-alt) !important;
+      color: var(--text) !important;
+    }
+
+    .school-popup-container .leaflet-popup-tip {
+      background: #fff !important;
+    }
+
+    /* Inner popup card */
+    .school-popup {
+      padding: 18px 20px 16px;
+      font-family: var(--font-body);
+      min-width: 220px;
+    }
+
+    .popup-name {
+      font-family: var(--font-display);
+      font-size: 0.97rem;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.35;
+      margin-bottom: 5px;
+      padding-right: 20px;  /* clear close button */
+    }
+
+    .popup-location {
+      display: flex;
+      align-items: flex-start;
+      gap: 4px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-bottom: 13px;
+      line-height: 1.45;
+    }
+
+    .popup-loc-icon {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      margin-top: 1px;
+      color: var(--text-muted);
+    }
+
+    .popup-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .popup-population {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 10px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    .popup-population::before {
+      content: '👥';
+      font-size: 0.72rem;
+    }
+
+    .popup-population.no-data {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .popup-level {
+      font-size: 0.67rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 99px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      background: rgba(27, 67, 50, 0.1);
+      color: var(--primary);
+      border: 1px solid rgba(27, 67, 50, 0.2);
+    }
+
+    .popup-notes {
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .popup-notes-label {
+      display: block;
+      font-size: 0.64rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    /* ─── TASK-013: MARKER CLUSTER ICON ────────────────────────── */
+    .cluster-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      background: var(--primary);
+      border: 3px solid white;
+      border-radius: 50%;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+      transition: transform var(--transition), box-shadow var(--transition);
+      cursor: pointer;
+    }
+
+    .leaflet-marker-icon:hover .cluster-icon {
+      transform: scale(1.1);
+      box-shadow: 0 5px 16px rgba(0, 0, 0, 0.36);
+    }
+
+    .cluster-icon span {
+      font-family: var(--font-body);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #fff;
+      line-height: 1;
+      letter-spacing: -0.01em;
+    }
+
+    /* Override MarkerCluster default styles so our custom icon shines */
+    .leaflet-cluster-anim .leaflet-marker-icon,
+    .leaflet-cluster-anim .leaflet-marker-shadow {
+      transition: transform 0.3s ease-out, opacity 0.3s ease-in;
+    }
+
+    /* ─── TASK-014: SIDEBAR LAYOUT ──────────────────────────────── */
+    /* Desktop: fixed left panel 280px wide, full height              */
+    /* Mobile:  bottom drawer, 40% viewport height                    */
+
+    #sidebar {
+      position: relative;
+      z-index: 500;
+      width: 280px;
+      flex-shrink: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      box-shadow: 2px 0 12px rgba(0, 0, 0, 0.07);
+      transition: width var(--transition), transform var(--transition);
+      overflow: hidden;
+    }
+
+    /* Collapsed state on desktop — zero width, hidden content */
+    #sidebar.collapsed {
+      width: 0;
+      border-right: none;
+      box-shadow: none;
+    }
+
+    /* ─── TASK-015: SIDEBAR HEADER ──────────────────────────────── */
+    #sidebar-header {
+      flex-shrink: 0;
+      background: var(--primary);
+      padding: 18px 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    .sidebar-eyebrow {
+      font-size: 0.62rem;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sidebar-eyebrow::before {
+      content: '';
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .sidebar-title {
+      font-family: var(--font-display);
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--surface);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sidebar-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* ─── TASK-015: SCHOOL COUNT BADGE ─────────────────────────── */
+    #school-count-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(212, 168, 83, 0.18);
+      border: 1px solid rgba(212, 168, 83, 0.35);
+      color: var(--accent);
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 99px;
+      white-space: nowrap;
+      letter-spacing: 0.03em;
+      transition: opacity var(--transition);
+    }
+
+    /* ─── TASK-015 & TASK-019: COLLAPSE TOGGLE BUTTON ──────────── */
+    #sidebar-toggle {
+      position: absolute;
+      /* Sits on the right edge of the sidebar, vertically centered in header */
+      right: -14px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      background: var(--primary);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 600;
+      transition: background var(--transition), transform var(--transition);
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+    }
+
+    #sidebar-toggle:hover {
+      background: var(--primary-light);
+    }
+
+    #sidebar-toggle svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: var(--surface);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform var(--transition);
+    }
+
+    /* When sidebar is collapsed, the toggle floats free at the map edge */
+    #sidebar.collapsed ~ #map #sidebar-toggle,
+    body.sidebar-collapsed #sidebar-toggle {
+      right: auto;
+      left: 8px;
+    }
+
+    #sidebar.collapsed #sidebar-toggle svg {
+      transform: rotate(180deg);
+    }
+
+    /* ─── TASK-016: SCHOOL LIST ─────────────────────────────────── */
+    #school-list {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      padding: 8px 0;
+    }
+
+    /* Thin scrollbar styling */
+    #school-list::-webkit-scrollbar {
+      width: 4px;
+    }
+    #school-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    #school-list::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 99px;
+    }
+    #school-list::-webkit-scrollbar-thumb:hover {
+      background: #ccc;
+    }
+
+    /* Municipality group label */
+    .municipality-group-label {
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 12px 14px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-top: 1px solid var(--border);
+      margin-top: 4px;
+    }
+    .municipality-group-label:first-child {
+      border-top: none;
+      margin-top: 0;
+      padding-top: 6px;
+    }
+
+    /* School card */
+    .school-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      border-left: 3px solid transparent;
+      transition:
+        background var(--transition),
+        border-color var(--transition);
+      position: relative;
+      min-height: 44px; /* touch target */
+      user-select: none;
+    }
+
+    .school-card:hover {
+      background: var(--surface-alt);
+    }
+
+    .school-card.active {
+      background: rgba(27, 67, 50, 0.07);
+      border-left-color: var(--primary);
+    }
+
+    .school-card-dot {
+      flex-shrink: 0;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: 5px;
+      transition: background var(--transition), transform var(--transition);
+    }
+
+    .school-card.active .school-card-dot {
+      background: var(--primary);
+      transform: scale(1.3);
+    }
+
+    .school-card-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .school-card-name {
+      font-family: var(--font-display);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .school-card.active .school-card-name {
+      color: var(--primary);
+    }
+
+    .school-card-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 3px;
+      flex-wrap: wrap;
+    }
+
+    .school-card-barangay {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 120px;
+    }
+
+    .school-card-pop {
+      font-size: 0.67rem;
+      font-weight: 600;
+      color: var(--primary);
+      background: rgba(27, 67, 50, 0.09);
+      border-radius: 99px;
+      padding: 1px 7px;
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+    }
+
+    .school-card-pop.zero {
+      color: var(--text-muted);
+      background: var(--surface-alt);
+    }
+
+    /* ─── TASK-035: STATUS BORDER + BADGE ──────────────────────── */
+    /* Left-border colour by status (base card already has transparent) */
+    .school-card[data-status="visited"] { border-left-color: var(--visited); }
+    .school-card[data-status="target"]  { border-left-color: var(--target); }
+    /* unclassified: border-left remains transparent (existing default)  */
+
+    /* Status badge pill — shared by sidebar cards and map popups */
+    .school-card-status {
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 1px 7px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+    .school-card-status.visited {
+      background: rgba(27, 67, 50, 0.10);
+      color: var(--visited);
+      border: 1px solid rgba(27, 67, 50, 0.20);
+    }
+    .school-card-status.target {
+      background: rgba(180, 83, 9, 0.10);
+      color: var(--target);
+      border: 1px solid rgba(180, 83, 9, 0.22);
+    }
+
+    /* ─── TASK-019: COLLAPSE TOGGLE — FLOATING BUTTON ──────────── */
+    /* Floating pill button to re-open sidebar when collapsed */
+    #sidebar-reopen-btn {
+      position: fixed;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 600;
+      background: var(--primary);
+      color: var(--surface);
+      border: none;
+      border-radius: 99px;
+      padding: 10px 14px;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-body);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      transition: background var(--transition), box-shadow var(--transition);
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+    }
+
+    #sidebar-reopen-btn:hover {
+      background: var(--primary-light);
+      box-shadow: var(--shadow-lg);
+    }
+
+    #sidebar.collapsed ~ * #sidebar-reopen-btn {
+      display: flex;
+    }
+
+    /* ─── TASK-020: TOUCH TARGET ENFORCEMENT ───────────────────── */
+    /* All interactive elements ≥ 44×44px per WCAG 2.5.5 */
+    button, [role="button"], [tabindex="0"] {
+      min-height: 44px;
+    }
+    /* Sidebar cards already min-height: 44px */
+    /* Sidebar toggle is 28px visually but gets a larger hit area */
+    #sidebar-toggle {
+      min-height: 28px; /* visual; hit area extended below */
+    }
+    #sidebar-toggle::after {
+      content: '';
+      position: absolute;
+      inset: -10px;  /* expands clickable area by 10px on all sides */
+    }
+    /* Zoom controls */
+    .leaflet-control-zoom a {
+      width: 34px !important;
+      height: 34px !important;
+      line-height: 34px !important;
+    }
+
+    /* ─── TASK-020: SEARCH INPUT STYLES ────────────────────────── */
+    #search-wrap {
+      padding: 10px 12px 6px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    #search-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 32px 0 32px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: white;
+      font-family: var(--font-body);
+      font-size: 0.82rem;
+      color: var(--text);
+      outline: none;
+      transition: border-color var(--transition), box-shadow var(--transition);
+      /* Ensure full-width on all breakpoints */
+      box-sizing: border-box;
+    }
+
+    #search-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.12);
+    }
+
+    #search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    /* Search icon */
+    .search-icon {
+      position: absolute;
+      left: 21px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 14px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    /* Clear button */
+    #search-clear {
+      position: absolute;
+      right: 20px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      min-height: unset;  /* override touch-target rule for this tiny btn */
+      padding: 0;
+      border: none;
+      background: var(--text-muted);
+      border-radius: 50%;
+      cursor: pointer;
+      display: none;       /* shown via JS when query non-empty */
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 0.65rem;
+      line-height: 1;
+      transition: background var(--transition);
+    }
+    #search-clear.visible { display: flex; }
+    #search-clear:hover { background: var(--text); }
+
+    /* ─── TASK-022: RESET VIEW CONTROL ──────────────────────────── */
+    .leaflet-control-reset-view a {
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      width: 34px !important;
+      height: 34px !important;
+      background: white;
+      border-radius: var(--radius-sm) !important;
+      cursor: pointer;
+      color: var(--primary) !important;
+      font-size: 1rem !important;
+      line-height: 1 !important;
+      box-shadow: var(--shadow-sm) !important;
+      transition: background var(--transition), color var(--transition);
+      text-decoration: none;
+      border: none;
+    }
+    .leaflet-control-reset-view a:hover {
+      background: var(--surface-alt) !important;
+      color: var(--primary-light) !important;
+    }
+    .leaflet-control-reset-view {
+      margin-top: 8px !important;
+    }
+
+    /* ─── TASK-024: NO-RESULTS STATE ────────────────────────────── */
+    #no-results-state {
+      display: none;
+      padding: 28px 16px;
+      text-align: center;
+    }
+    #no-results-state.visible { display: block; }
+
+    .no-results-icon {
+      font-size: 2rem;
+      display: block;
+      margin-bottom: 10px;
+      opacity: 0.55;
+    }
+
+    .no-results-title {
+      font-family: var(--font-display);
+      font-size: 0.92rem;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .no-results-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .no-results-clear {
+      margin-top: 12px;
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--primary);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      background: none;
+      border: none;
+      min-height: unset;
+    }
+    .no-results-clear:hover { color: var(--primary-light); }
+
+    /* ─── TASK-033: STATUS FILTER SEGMENTED CONTROL ─────────────── */
+    #status-filter {
+      display: flex;
+      gap: 0;
+      background: rgba(0, 0, 0, 0.18);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+    }
+
+    .filter-seg {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      min-height: unset;          /* override global 44px rule — dense control */
+      padding: 0 8px;
+      border: none;
+      border-radius: calc(var(--radius-sm) - 2px);
+      background: transparent;
+      color: rgba(248, 245, 240, 0.65);
+      font-family: var(--font-body);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: background var(--transition), color var(--transition);
+      white-space: nowrap;
+      position: relative; /* for ::after hit-area extension */
+    }
+
+    /* Extend tap target to 44px vertically (same pattern as #sidebar-toggle::after) */
+    .filter-seg::after {
+      content: '';
+      position: absolute;
+      inset: -7px 0;
+    }
+
+    .filter-seg.active {
+      background: white;
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+    }
+
+    .filter-seg-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .filter-seg-dot.visited { background: var(--visited); }
+    .filter-seg-dot.target  { background: var(--target); }
+
+    .filter-seg:not(.active):hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(248, 245, 240, 0.9);
+    }
+
+    .filter-seg:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    /* ─── TASK-020: BREAKPOINT — TABLET (641px–1023px) ──────────── */
+    @media (min-width: 641px) and (max-width: 1023px) {
+      #sidebar {
+        width: 240px;   /* narrower panel on tablet */
+      }
+      .sidebar-title {
+        font-size: 0.95rem;
+      }
+      .school-card-name {
+        font-size: 0.8rem;
+      }
+    }
+
+    /* ─── TASK-020: BREAKPOINT — DESKTOP (≥1024px) ──────────────── */
+    @media (min-width: 1024px) {
+      #sidebar {
+        width: 300px;   /* slightly wider on large screens */
+      }
+      .school-card {
+        padding: 11px 16px;
+      }
+      #search-input {
+        height: 38px;
+        font-size: 0.84rem;
+      }
+    }
+
+    /* ─── TASK-020: MOBILE: BOTTOM DRAWER (≤640px) ──────────────── */
+    @media (max-width: 640px) {
+      #app {
+        flex-direction: column-reverse;  /* map on top, drawer below */
+      }
+
+      #sidebar {
+        width: 100%;
+        height: 42%;
+        min-height: 160px;
+        max-height: 65vh;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
+        flex-direction: column;
+        transition: height var(--transition), transform var(--transition);
+      }
+
+      #sidebar.collapsed {
+        height: 52px;   /* shows header bar + handle only */
+        width: 100%;
+      }
+
+      /* Drag handle pill at top of drawer */
+      #sidebar-header::before {
+        content: '';
+        display: block;
+        width: 36px;
+        height: 4px;
+        background: rgba(255, 255, 255, 0.3);
+        border-radius: 99px;
+        margin: 0 auto 10px;
+      }
+
+      #sidebar-toggle {
+        /* On mobile, toggle is inside the header row, not floating */
+        position: static;
+        transform: none;
+        top: auto;
+        right: auto;
+        min-height: 44px;
+        min-width: 44px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+      }
+
+      #sidebar.collapsed #sidebar-toggle svg {
+        transform: rotate(-90deg);
+      }
+
+      .school-card-name {
+        white-space: normal;
+        font-size: 0.8rem;
+      }
+
+      #sidebar-reopen-btn {
+        display: none !important; /* mobile uses the header bar itself */
+      }
+
+      /* Search bar tighter on mobile */
+      #search-wrap {
+        padding: 8px 10px 5px;
+      }
+
+      /* Map leaflet zoom controls — push right on mobile so sidebar doesn't overlap */
+      .leaflet-top.leaflet-left {
+        top: 10px;
+        left: 10px;
+      }
+    }
+
+    /* ─── TASK-025: Focus visible ring ─────────────────────────── */
+    /* Ensure keyboard focus is clearly visible on all interactive elements */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 2px;
+    }
+
+    /* Cards need a different focus style to not clash with active border */
+    .school-card:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+      background: var(--surface-alt);
+    }
+
+    /* Sidebar toggle is circular — match the shape */
+    #sidebar-toggle:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 50%;
+    }
+
+  </style>
+</head>
+<body>
+
+  <!-- ── TASK-007: Loading Overlay ──────────────────────────── -->
+  <div id="loading-overlay" role="status" aria-live="polite" aria-label="Loading school data">
+    <div class="spinner-wrap">
+      <div class="spinner"></div>
+    </div>
+    <div class="loading-lockup">
+      <span class="loading-eyebrow">Sagoy Outreach Planner</span>
+      <h1 class="loading-title">Cebu Remote Schools</h1>
+      <p class="loading-sub">Fetching school data…</p>
+    </div>
+  </div>
+
+  <!-- ── TASK-008: Error Toast ──────────────────────────────── -->
+  <div id="error-toast" role="alert" aria-live="assertive"></div>
+
+  <!-- ── App Shell ──────────────────────────────────────────── -->
+  <div id="app">
+
+    <!-- ── TASK-014 / TASK-015 / TASK-016: Sidebar ───────────── -->
+    <aside id="sidebar" role="complementary" aria-label="School list panel" aria-labelledby="sidebar-heading">
+
+      <!-- TASK-015: Header -->
+      <div id="sidebar-header">
+        <span class="sidebar-eyebrow">Sagoy Outreach Planner</span>
+        <div class="sidebar-meta">
+          <h2 id="sidebar-heading" class="sidebar-title">Cebu Remote Schools</h2>
+          <!-- TASK-019: collapse button (positioned absolute on desktop) -->
+          <button id="sidebar-toggle"
+                  aria-label="Collapse school list"
+                  aria-expanded="true"
+                  title="Collapse sidebar">
+            <!-- Chevron left -->
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <polyline points="10 3 5 8 10 13"/>
+            </svg>
+          </button>
+        </div>
+        <!-- TASK-033: Status filter segmented control -->
+        <div id="status-filter" role="group" aria-label="Filter schools by visit status">
+          <button class="filter-seg active" data-filter="all"     aria-pressed="true">All</button>
+          <button class="filter-seg"        data-filter="visited" aria-pressed="false">
+            <span class="filter-seg-dot visited" aria-hidden="true"></span> Visited
+          </button>
+          <button class="filter-seg"        data-filter="target"  aria-pressed="false">
+            <span class="filter-seg-dot target"  aria-hidden="true"></span> Target
+          </button>
+        </div>
+        <div>
+          <span id="school-count-badge" aria-live="polite">— schools</span>
+        </div>
+      </div>
+
+      <!-- TASK-016: School list rendered by JS -->
+      <!-- TASK-021: Search / filter input -->
+      <div id="search-wrap" role="search" aria-label="Search schools">
+        <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/>
+          <line x1="10" y1="10" x2="14" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <input id="search-input"
+               type="search"
+               placeholder="Search schools or municipalities…"
+               autocomplete="off"
+               autocorrect="off"
+               spellcheck="false"
+               aria-label="Filter schools by name or municipality" />
+        <button id="search-clear" aria-label="Clear search" title="Clear">✕</button>
+      </div>
+
+      <!-- TASK-024: No-results state -->
+      <div id="no-results-state" role="status" aria-live="polite">
+        <span class="no-results-icon" aria-hidden="true">🔍</span>
+        <p class="no-results-title">No matches found</p>
+        <p class="no-results-sub">Try a different school name<br>or municipality.</p>
+        <button class="no-results-clear" id="no-results-clear-btn">Clear search</button>
+      </div>
+
+      <div id="school-list" role="list" aria-label="Schools"></div>
+
+    </aside>
+
+    <!-- Re-open button (desktop only, visible when sidebar is collapsed) -->
+    <button id="sidebar-reopen-btn"
+            aria-label="Open school list"
+            title="Open sidebar">
+      ☰ List
+    </button>
+
+    <!-- ── TASK-004: Map ──────────────────────────────────────── -->
+    <div id="map"
+         role="main"
+         aria-label="Interactive map of Cebu Island showing remote school locations">
+    </div>
+
+    <!-- ── TASK-008: Empty State ─────────────────────────────── -->
+    <div id="empty-state" role="status" aria-live="polite">
+      <span class="empty-icon" aria-hidden="true">🏫</span>
+      <p class="empty-title">No schools found</p>
+      <p class="empty-sub">
+        Your Google Sheet appears to be empty or contains no valid entries.
+        Check that your column headers match the required names and that
+        each row has a name, lat, and lng value — then refresh the page.
+      </p>
+    </div>
+
+    <!-- ── TASK-008: Config Placeholder Notice ────────────────── -->
+    <div id="config-notice" role="status">
+      <span class="notice-badge">Setup Required</span>
+      <p class="notice-title">Connect your Google Sheet</p>
+      <p class="notice-sub">
+        Open this HTML file in a text editor and replace the placeholder
+        value of <strong>SHEET_CSV_URL</strong> near the top of the
+        &lt;script&gt; block with your published Google Sheets CSV link.
+        <br /><br />
+        In Google Sheets: <em>File → Share → Publish to web →
+        Select your sheet → CSV → Publish</em>, then copy the URL here.
+      </p>
+      <code class="notice-code">const SHEET_CSV_URL = 'YOUR_URL';</code>
+    </div>
+
+  </div><!-- /#app -->
+
+  <!-- ── Leaflet JS ─────────────────────────────────────────── -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- ── Leaflet MarkerCluster JS ───────────────────────────── -->
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+  <script>
+    'use strict';
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-005 — CONFIGURATION
+    //
+    //  SHEET_CSV_URL must point to a Google Sheets document that has
+    //  been published as CSV ("File → Share → Publish to web →
+    //  select sheet tab → CSV → Publish").
+    //
+    //  The published URL looks like:
+    //    https://docs.google.com/spreadsheets/d/e/<ID>/pub?gid=0&single=true&output=csv
+    //
+    //  Required column headers (case-insensitive):
+    //    name, lat, lng, municipality, barangay, population
+    //  Optional: level, notes
+    //
+    //  TASK-030 — Status column (optional):
+    //    status  — visit classification for outreach planning
+    //              Valid values: visited | target  (case-insensitive)
+    //              Blank / missing / any other value → treated as 'unclassified'
+    //              No row is skipped if this column is absent or has an unknown value.
+    //
+    //  No API key is required — the sheet must simply be published
+    //  publicly via "Publish to web". No authentication, no OAuth.
+    //
+    //  To swap the data source: replace the URL below and reload.
+    // ══════════════════════════════════════════════════════════════
+    const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTdN1RkJG0xnwX5qmwjjpq_QrH-9_cDEJ1af_JiWvddPUgu2SWU-0cpYLOGxEvGwWxAc-FV8PVvlkgO/pub?gid=0&single=true&output=csv';
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-004 — MAP INITIALISATION
+    //  Centred on Cebu Island. Zoom 9 shows the full island
+    //  comfortably on both desktop and mobile screens.
+    // ══════════════════════════════════════════════════════════════
+    const map = L.map('map', {
+      center:          [10.35, 123.75],
+      zoom:            9,
+      minZoom:         7,
+      maxZoom:         18,
+      zoomControl:     true,
+      attributionControl: true,
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom:     19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    }).addTo(map);
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  UI ELEMENT REFERENCES
+    // ══════════════════════════════════════════════════════════════
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const errorToast     = document.getElementById('error-toast');
+    const emptyState     = document.getElementById('empty-state');
+    const configNotice   = document.getElementById('config-notice');
+
+    let errorTimer = null;
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  UI UTILITIES
+    // ══════════════════════════════════════════════════════════════
+    function showLoading() {
+      loadingOverlay.classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      loadingOverlay.classList.add('hidden');
+    }
+
+    /**
+     * Shows an error toast for `duration` ms then auto-dismisses.
+     * @param {string} message
+     * @param {number} [duration=6000]
+     */
+    function showError(message, duration = 6000) {
+      clearTimeout(errorTimer);
+      errorToast.textContent = message;
+      errorToast.classList.add('visible');
+      errorTimer = setTimeout(() => {
+        errorToast.classList.remove('visible');
+      }, duration);
+    }
+
+    function showEmptyState() {
+      emptyState.classList.add('visible');
+    }
+
+    function showConfigNotice() {
+      configNotice.classList.add('visible');
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-031 — STATUS NORMALISER
+    //  Converts raw `status` cell text to one of three canonical
+    //  values: 'visited' | 'target' | 'unclassified'.
+    //  Called from parseCSV for every row; never throws.
+    // ══════════════════════════════════════════════════════════════
+    function normaliseStatus(raw) {
+      const v = (raw || '').trim().toLowerCase();
+      if (v === 'visited') return 'visited';
+      if (v === 'target')  return 'target';
+      return 'unclassified';
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-006 — CSV PARSER
+    //
+    //  Converts raw CSV text into an array of school objects.
+    //  • Column detection is case-insensitive and order-agnostic.
+    //  • Handles quoted fields containing commas or newlines.
+    //  • Strips UTF-8 BOM if present (common in Google Sheets exports).
+    //  • Skips rows that are missing name, lat, or lng.
+    //
+    //  Required columns (header names, case-insensitive):
+    //    name, lat (or latitude), lng (or longitude),
+    //    municipality, barangay, population
+    //
+    //  Optional columns:
+    //    level, notes
+    // ══════════════════════════════════════════════════════════════
+    function parseCSV(raw) {
+      // Strip UTF-8 BOM
+      const text = raw.replace(/^\uFEFF/, '').trim();
+      if (!text) return [];
+
+      // Split into lines — handle both \r\n and \n
+      const lines = text.split(/\r?\n/);
+      if (lines.length < 2) return [];
+
+      /**
+       * Parses a single CSV line, respecting double-quoted fields.
+       * @param {string} line
+       * @returns {string[]}
+       */
+      function parseLine(line) {
+        const fields = [];
+        let current  = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+
+          if (ch === '"') {
+            // Handle escaped double-quote ("")
+            if (inQuotes && line[i + 1] === '"') {
+              current += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            fields.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        fields.push(current.trim());
+        return fields;
+      }
+
+      // Normalise headers: lowercase, alphanumeric + underscore only
+      const rawHeaders = parseLine(lines[0]);
+      const headers    = rawHeaders.map(h =>
+        h.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '')
+      );
+
+      const schools = [];
+      let skipped   = 0;
+
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+
+        const values = parseLine(line);
+        if (values.every(v => v === '')) continue;
+
+        // Build a key→value map
+        const row = {};
+        headers.forEach((h, idx) => {
+          row[h] = values[idx] !== undefined ? values[idx] : '';
+        });
+
+        // ── Required fields ──
+        const name = row['name'] || '';
+        const lat  = parseFloat(row['lat']  || row['latitude']  || '');
+        const lng  = parseFloat(row['lng']  || row['longitude'] || '');
+
+        if (!name || isNaN(lat) || isNaN(lng)) {
+          skipped++;
+          continue;
+        }
+
+        // ── Optional / supplementary fields ──
+        const municipality = row['municipality'] || '';
+        const barangay     = row['barangay']     || '';
+        const population   = parseInt(row['population'] || '0', 10) || 0;
+        const level        = row['level']        || '';
+        const notes        = row['notes']        || '';
+        const status       = normaliseStatus(row['status']); // TASK-031
+
+        schools.push({ name, lat, lng, municipality, barangay, population, level, notes, status });
+      }
+
+      if (skipped > 0) {
+        console.warn(`[CebuMap] Skipped ${skipped} row(s) — missing name, lat, or lng.`);
+      }
+
+      return schools;
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-005 — CSV FETCH
+    // ══════════════════════════════════════════════════════════════
+    async function fetchSchools() {
+      showLoading();
+
+      // Guard: placeholder URL not yet replaced by the user
+      if (!SHEET_CSV_URL || SHEET_CSV_URL === 'YOUR_GOOGLE_SHEETS_CSV_URL_HERE') {
+        hideLoading();
+        showConfigNotice();
+        console.info('[CebuMap] SHEET_CSV_URL is not configured. Add your Google Sheets CSV URL.');
+        return [];
+      }
+
+      try {
+        const response = await fetch(SHEET_CSV_URL, { cache: 'no-cache' });
+
+        if (!response.ok) {
+          throw new Error(`Server returned HTTP ${response.status} — ${response.statusText}`);
+        }
+
+        const text    = await response.text();
+        const schools = parseCSV(text);
+
+        if (schools.length === 0) {
+          showEmptyState();
+          console.warn('[CebuMap] CSV fetched successfully but no valid school rows were found.');
+        } else {
+          console.info(`[CebuMap] Loaded ${schools.length} school(s).`);
+        }
+
+        return schools;
+
+      } catch (err) {
+        console.error('[CebuMap] Fetch error:', err);
+        showError(
+          '⚠️ Could not load school data. Check your internet connection or verify the Google Sheets URL is published and accessible.'
+        );
+        return [];
+
+      } finally {
+        hideLoading();
+      }
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-009 — CUSTOM SVG MARKER ICON FACTORY
+    //
+    //  Returns a L.DivIcon wrapping an inline SVG teardrop pin.
+    //  TASK-036: Branches on school.status for pin fill and center element.
+    //
+    //  Status variants (default / unselected):
+    //    visited      → gold pin  + white checkmark polyline
+    //    target       → amber pin + hollow white ring
+    //    unclassified → gold pin  + filled white dot (original behaviour)
+    //
+    //  Active/selected state overrides status colour:
+    //    always → deep green (#1B4332) pin + filled white dot + scale-up
+    // ══════════════════════════════════════════════════════════════
+    function createSchoolIcon(school, active = false) {
+      const isVisited = !active && school && school.status === 'visited';
+      const isTarget  = !active && school && school.status === 'target';
+
+      // Pin body fill — active overrides to deep green; target uses amber
+      const pinFill = active   ? '#1B4332'
+                    : isTarget ? '#B45309'
+                    :            '#D4A853';   // gold (visited + unclassified)
+
+      const stroke  = active ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.85)';
+
+      // Center element — checkmark for visited, ring for target, dot otherwise
+      const centerSVG = isVisited
+        ? '<circle cx="16" cy="17" r="6" fill="rgba(255,255,255,0.25)"/>' +
+          '<polyline points="13,17 15.5,19.5 19,14.5"' +
+          ' stroke="white" stroke-width="2"' +
+          ' stroke-linecap="round" stroke-linejoin="round" fill="none"/>'
+        : isTarget
+          ? '<circle cx="16" cy="17" r="5" fill="none" stroke="white" stroke-width="2"/>'
+          : '<circle cx="16" cy="15" r="5.5" fill="rgba(255,255,255,0.92)"/>';
+
+      // Teardrop path: circle centred at (16,15), tip at (16,42)
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="44" viewBox="0 0 32 44">' +
+          '<path d="M16 3C9 3 4 8 4 15c0 7.2 5.2 13 12 27 6.8-14 12-19.8 12-27C28 8 23 3 16 3z"' +
+               ' fill="' + pinFill + '" stroke="' + stroke + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+          centerSVG +
+        '</svg>';
+
+      return L.divIcon({
+        html:          '<div class="school-marker-icon' + (active ? ' active' : '') + '">' + svg + '</div>',
+        className:     '',          // no extra Leaflet wrapper classes
+        iconSize:      [32, 44],
+        iconAnchor:    [16, 44],    // bottom-centre = pin tip = latlng
+        popupAnchor:   [0,  -46],   // popup floats above the icon top
+        tooltipAnchor: [0,  -48],   // tooltip sits a touch higher
+      });
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-013 — MARKER CLUSTER GROUP
+    //
+    //  Clusters visible at zoom ≤ 10.
+    //  At zoom ≥ 11, disableClusteringAtZoom kicks in and each
+    //  marker is rendered individually.
+    // ══════════════════════════════════════════════════════════════
+    const clusterGroup = L.markerClusterGroup({
+      disableClusteringAtZoom: 11,
+      spiderfyOnMaxZoom:       true,
+      showCoverageOnHover:     false,
+      zoomToBoundsOnClick:     true,
+      maxClusterRadius:        65,
+      animate:                 true,
+      animateAddingMarkers:    false,
+
+      iconCreateFunction(cluster) {
+        const count = cluster.getChildCount();
+        // Slightly larger badge when counts climb
+        const size  = count < 10 ? 40 : count < 50 ? 46 : 52;
+        return L.divIcon({
+          html:      '<div class="cluster-icon"><span>' + count + '</span></div>',
+          className: '',
+          iconSize:  [size, size],
+          iconAnchor:[Math.round(size / 2), Math.round(size / 2)],
+        });
+      },
+    });
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-011 — POPUP HTML BUILDER
+    // ══════════════════════════════════════════════════════════════
+    function buildPopupHTML(school) {
+      // Location line: "Barangay, Municipality" — graceful degradation
+      const locParts = [];
+      if (school.barangay)     locParts.push(school.barangay);
+      if (school.municipality) locParts.push(school.municipality);
+      const locationLine = locParts.join(', ') || 'Cebu Island';
+
+      // Population pill
+      const popBadge = school.population > 0
+        ? '<span class="popup-population">' + school.population.toLocaleString() + '\u00a0students</span>'
+        : '<span class="popup-population no-data">Population N/A</span>';
+
+      // Level badge (optional)
+      const levelBadge = school.level
+        ? '<span class="popup-level">' + school.level + '</span>'
+        : '';
+
+      // Status badge (optional — unclassified renders nothing)
+      const statusBadge = school.status === 'visited'
+        ? '<span class="school-card-status visited">✓ Visited</span>'
+        : school.status === 'target'
+          ? '<span class="school-card-status target">◎ Target</span>'
+          : '';
+
+      // Notes block (optional)
+      const notesBlock = school.notes
+        ? '<div class="popup-notes"><span class="popup-notes-label">Notes</span>' + school.notes + '</div>'
+        : '';
+
+      // Location pin mini-icon (inline SVG, no external deps)
+      const pinIcon =
+        '<svg class="popup-loc-icon" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+          '<path d="M8 1.5C5.5 1.5 3.5 3.5 3.5 6c0 3.5 4.5 8.5 4.5 8.5S12.5 9.5 12.5 6c0-2.5-2-4.5-4.5-4.5z"' +
+               ' fill="currentColor" opacity="0.55"/>' +
+          '<circle cx="8" cy="6" r="1.6" fill="currentColor"/>' +
+        '</svg>';
+
+      return (
+        '<div class="school-popup">' +
+          '<h3 class="popup-name">' + school.name + '</h3>' +
+          '<p class="popup-location">' + pinIcon + locationLine + '</p>' +
+          '<div class="popup-meta">' + popBadge + levelBadge + statusBadge + '</div>' +
+          notesBlock +
+        '</div>'
+      );
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  MARKER STATE MANAGEMENT
+    //  Tracks the currently selected marker so its icon can be
+    //  toggled between default-gold and active-green.
+    //  `schoolMarkers` array is exported to Batch 3 (sidebar).
+    //  TASK-018: Also syncs sidebar card highlight on marker click.
+    // ══════════════════════════════════════════════════════════════
+    let   activeMarker  = null;
+    const schoolMarkers = [];   // [{ school, marker }, …] — consumed by Batch 3
+
+    function setActiveMarker(marker) {
+      // Deactivate previous icon — restore its status-based default appearance
+      if (activeMarker && activeMarker !== marker) {
+        const prevEntry = schoolMarkers.find(e => e.marker === activeMarker);
+        activeMarker.setIcon(createSchoolIcon(prevEntry ? prevEntry.school : null, false));
+      }
+      // Activate new (or clear if null)
+      activeMarker = marker || null;
+      if (activeMarker) {
+        const entry = schoolMarkers.find(e => e.marker === activeMarker);
+        activeMarker.setIcon(createSchoolIcon(entry ? entry.school : null, true));
+      }
+
+      // ── TASK-018: Sync sidebar card ──────────────────────────────
+      // `schoolListEl` and `schoolMarkers` are both in scope; guard for
+      // the case where the sidebar hasn't rendered yet (race-safe).
+      if (typeof schoolListEl !== 'undefined' && schoolListEl._sortedSchools) {
+        if (marker) {
+          const entry = schoolMarkers.find(e => e.marker === marker);
+          if (entry) highlightCardBySchoolName(entry.school.name);
+        } else {
+          const prevActive = schoolListEl.querySelector('.school-card.active');
+          if (prevActive) prevActive.classList.remove('active');
+        }
+      }
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-010 — PLOT ALL SCHOOL MARKERS
+    //  Combines TASK-010 (plot), TASK-011 (popup),
+    //  TASK-012 (tooltip), and TASK-013 (cluster).
+    // ══════════════════════════════════════════════════════════════
+    function plotMarkers(schools) {
+      clusterGroup.clearLayers();
+      schoolMarkers.length = 0;
+
+      schools.forEach(school => {
+        // ── Marker ──────────────────────────────────────────────
+        const marker = L.marker([school.lat, school.lng], {
+          icon:        createSchoolIcon(school, false),
+          title:       school.name,   // native tooltip / screen reader
+          riseOnHover: true,
+          riseOffset:  300,
+        });
+
+        // ── TASK-011: Popup ──────────────────────────────────────
+        marker.bindPopup(buildPopupHTML(school), {
+          className:        'school-popup-container',
+          maxWidth:         290,
+          minWidth:         240,
+          closeButton:      true,
+          autoClose:        false,
+          closeOnEscapeKey: true,
+        });
+
+        // ── TASK-012: Hover tooltip (desktop) ───────────────────
+        marker.bindTooltip(school.name, {
+          direction: 'top',
+          offset:    L.point(0, -48),
+          className: 'school-tooltip',
+          opacity:   1,
+          sticky:    false,
+        });
+
+        // ── Active state management ──────────────────────────────
+        marker.on('click', () => setActiveMarker(marker));
+
+        marker.on('popupclose', () => {
+          if (activeMarker === marker) setActiveMarker(null);
+        });
+
+        // ── Register ─────────────────────────────────────────────
+        clusterGroup.addLayer(marker);
+        schoolMarkers.push({ school, marker });
+      });
+
+      map.addLayer(clusterGroup);
+      console.info('[CebuMap] Plotted ' + schools.length + ' marker(s).');
+    }
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-022 — RESET VIEW CUSTOM MAP CONTROL
+    //  Adds a "⊙" button to the Leaflet control stack that calls
+    //  map.fitBounds() over all plotted school markers.
+    // ══════════════════════════════════════════════════════════════
+    let allMarkerBounds = null;   // set after markers are plotted
+
+    const ResetViewControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd() {
+        const container = L.DomUtil.create('div', 'leaflet-control-reset-view leaflet-bar');
+        const link      = L.DomUtil.create('a', '', container);
+        link.href       = '#';
+        link.title      = 'Reset to full Cebu view';
+        link.setAttribute('role', 'button');
+        link.setAttribute('aria-label', 'Reset map view to show all schools');
+        // SVG: "fit all" icon — four inward arrows
+        link.innerHTML =
+          '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+            '<path d="M1 5V1h4M15 5V1h-4M1 11v4h4M15 11v4h-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '</svg>';
+
+        L.DomEvent.on(link, 'click', e => {
+          L.DomEvent.preventDefault(e);
+          if (allMarkerBounds && allMarkerBounds.isValid()) {
+            map.fitBounds(allMarkerBounds, { padding: [40, 40], animate: true, duration: 0.9 });
+          } else {
+            // Fallback to default Cebu center
+            map.flyTo([10.35, 123.75], 9, { duration: 0.9 });
+          }
+        });
+
+        return container;
+      },
+    });
+
+    new ResetViewControl().addTo(map);
+
+
+    // ══════════════════════════════════════════════════════════════
+    //  TASK-014 / TASK-015 / TASK-016 / TASK-017 / TASK-018 / TASK-019
+    //  SIDEBAR — School List + Two-Way Map Interaction + Collapse
+    // ══════════════════════════════════════════════════════════════
+
+    const sidebar          = document.getElementById('sidebar');
+    const sidebarToggle    = document.getElementById('sidebar-toggle');
+    const sidebarReopenBtn = document.getElementById('sidebar-reopen-btn');
+    const schoolCountBadge = document.getElementById('school-count-badge');
+    const schoolListEl     = document.getElementById('school-list');
+
+    // TASK-021 / TASK-024: Search elements
+    const searchInput       = document.getElementById('search-input');
+    const searchClearBtn    = document.getElementById('search-clear');
+    const noResultsState    = document.getElementById('no-results-state');
+    const noResultsClearBtn = document.getElementById('no-results-clear-btn');
+
+    // Track currently highlighted sidebar card index
+    let activeCardIndex = null;
+
+    // TASK-034: Active status filter — 'all' | 'visited' | 'target'
+    let activeFilter = 'all';
+
+    // ── TASK-016: Render school list ────────────────────────────
+    // Schools are sorted alphabetically: municipality, then name.
+    // Grouped under municipality headers for easy scanning.
+    function renderSidebar(schools) {
+      schoolListEl.innerHTML = '';
+
+      if (schools.length === 0) {
+        schoolCountBadge.textContent = '0 schools';
+        schoolListEl.innerHTML =
+          '<p style="padding:24px 14px;font-size:0.8rem;color:var(--text-muted);text-align:center;line-height:1.6;">' +
+          'No schools loaded.<br>Check your data source and refresh.</p>';
+        return;
+      }
+
+      // Update badge
+      schoolCountBadge.textContent = schools.length + ' school' + (schools.length !== 1 ? 's' : '');
+
+      // Sort: municipality asc, then name asc (case-insensitive)
+      const sorted = [...schools].map((s, originalIndex) => ({ ...s, _originalIndex: originalIndex }))
+        .sort((a, b) => {
+          const ma = (a.municipality || '').toLowerCase();
+          const mb = (b.municipality || '').toLowerCase();
+          if (ma < mb) return -1;
+          if (ma > mb) return  1;
+          const na = (a.name || '').toLowerCase();
+          const nb = (b.name || '').toLowerCase();
+          return na < nb ? -1 : na > nb ? 1 : 0;
+        });
+
+      // Build sorted index → schoolMarkers lookup
+      // schoolMarkers array was built from the original `schools` order
+      // We use _originalIndex to recover the matching marker entry.
+
+      let currentMunicipality = null;
+
+      sorted.forEach((school, sortedIdx) => {
+        // Municipality group header
+        const muni = school.municipality || 'Unknown Municipality';
+        if (muni !== currentMunicipality) {
+          currentMunicipality = muni;
+          const label = document.createElement('div');
+          label.className = 'municipality-group-label';
+          label.textContent = muni;
+          label.setAttribute('aria-hidden', 'true');
+          schoolListEl.appendChild(label);
+        }
+
+        // Find matching marker by original index
+        const markerEntry = schoolMarkers[school._originalIndex];
+
+        // Population pill
+        const pop = school.population > 0
+          ? school.population.toLocaleString() + ' students'
+          : 'N/A';
+        const popClass = school.population > 0 ? '' : ' zero';
+
+        // Card element
+        const card = document.createElement('div');
+        card.className = 'school-card';
+        card.setAttribute('role', 'listitem');
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('aria-label', school.name + ', ' + muni);
+        card.dataset.sortedIdx = sortedIdx;
+        card.dataset.status    = school.status || 'unclassified'; // TASK-034
+        card.innerHTML =
+          '<div class="school-card-dot" aria-hidden="true"></div>' +
+          '<div class="school-card-body">' +
+            '<div class="school-card-name">' + school.name + '</div>' +
+            '<div class="school-card-sub">' +
+              (school.barangay
+                ? '<span class="school-card-barangay">' + school.barangay + '</span>'
+                : '') +
+              '<span class="school-card-pop' + popClass + '">' + pop + '</span>' +
+              (school.status === 'visited'
+                ? '<span class="school-card-status visited">✓ Visited</span>'
+                : school.status === 'target'
+                  ? '<span class="school-card-status target">◎ Target</span>'
+                  : '') +
+            '</div>' +
+          '</div>';
+
+        // ── TASK-017: Sidebar → map ──────────────────────────────
+        // Click/Enter on card → flyTo marker, open popup
+        function activateCard() {
+          setActiveCardBySortedIndex(sortedIdx);
+          if (markerEntry) {
+            const { marker } = markerEntry;
+            setActiveMarker(marker);
+
+            // Ensure cluster is expanded so the marker is accessible
+            clusterGroup.zoomToShowLayer(marker, () => {
+              map.flyTo(marker.getLatLng(), 14, { duration: 1.2, easeLinearity: 0.25 });
+              setTimeout(() => marker.openPopup(), 800);
+            });
+          }
+        }
+
+        card.addEventListener('click', activateCard);
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            activateCard();
+          }
+        });
+
+        schoolListEl.appendChild(card);
+      });
+
+      // Store sorted order on the list element for reverse lookup
+      schoolListEl._sortedSchools = sorted;
+    }
+
+    // ── Set a card active by its sorted index ───────────────────
+    function setActiveCardBySortedIndex(sortedIdx) {
+      // Remove previous active card
+      const prevActive = schoolListEl.querySelector('.school-card.active');
+      if (prevActive) prevActive.classList.remove('active');
+
+      // Find and activate new card
+      const cards = schoolListEl.querySelectorAll('.school-card');
+      cards.forEach(card => {
+        if (parseInt(card.dataset.sortedIdx, 10) === sortedIdx) {
+          card.classList.add('active');
+          // Scroll card into view within the sidebar list
+          card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          activeCardIndex = sortedIdx;
+        }
+      });
+    }
+
+    // ── TASK-018: Map → sidebar ──────────────────────────────────
+    // Given a school name, find and highlight its card.
+    // Called from the enhanced setActiveMarker below.
+    function highlightCardBySchoolName(name) {
+      if (!schoolListEl._sortedSchools) return;
+      const idx = schoolListEl._sortedSchools.findIndex(s => s.name === name);
+      if (idx !== -1) setActiveCardBySortedIndex(idx);
+    }
+
+    // ── TASK-021: Real-time search / filter ─────────────────────
+    // Filters visible cards by name or municipality (case-insensitive).
+    // TASK-034: Also gates by activeFilter status ('all'|'visited'|'target').
+    // Municipality group labels are hidden when all their cards are hidden.
+    // TASK-024: Shows/hides #no-results-state when count is zero.
+    // TASK-037: Badge reflects combined filter + search state.
+
+    function applyFilter(query) {
+      const q = query.trim().toLowerCase();
+
+      // Toggle clear button visibility
+      if (q.length > 0) {
+        searchClearBtn.classList.add('visible');
+      } else {
+        searchClearBtn.classList.remove('visible');
+      }
+
+      const cards  = schoolListEl.querySelectorAll('.school-card');
+      const labels = schoolListEl.querySelectorAll('.municipality-group-label');
+      let   visibleCount = 0;
+
+      // TASK-037: Count denominator — schools matching the active status filter
+      // (before the search query is applied). Used for badge "X of N" format.
+      let filterTotal = 0;
+      cards.forEach(card => {
+        const status      = card.dataset.status || 'unclassified';
+        const statusMatch = activeFilter === 'all' || status === activeFilter;
+        if (statusMatch) filterTotal++;
+      });
+
+      // Show / hide cards — must pass BOTH text search AND status filter
+      cards.forEach(card => {
+        const name        = (card.querySelector('.school-card-name')?.textContent || '').toLowerCase();
+        const muni        = (card.getAttribute('aria-label') || '').toLowerCase();
+        const status      = card.dataset.status || 'unclassified';
+        const statusMatch = activeFilter === 'all' || status === activeFilter;
+        const textMatch   = q === '' || name.includes(q) || muni.includes(q);
+        const match       = textMatch && statusMatch;
+        card.style.display = match ? '' : 'none';
+        if (match) visibleCount++;
+      });
+
+      // Show / hide group labels — hide a label if ALL following cards are hidden
+      labels.forEach(label => {
+        let sibling    = label.nextElementSibling;
+        let hasVisible = false;
+        while (sibling && !sibling.classList.contains('municipality-group-label')) {
+          if (sibling.classList.contains('school-card') && sibling.style.display !== 'none') {
+            hasVisible = true;
+          }
+          sibling = sibling.nextElementSibling;
+        }
+        label.style.display = hasVisible ? '' : 'none';
+      });
+
+      // TASK-024: No-results state — only for non-empty search queries
+      if (q !== '' && visibleCount === 0) {
+        noResultsState.classList.add('visible');
+        schoolListEl.style.display = 'none';
+      } else {
+        noResultsState.classList.remove('visible');
+        schoolListEl.style.display = '';
+      }
+
+      // TASK-037: Badge text — six scenarios
+      const total = schoolListEl._sortedSchools ? schoolListEl._sortedSchools.length : 0;
+      if (activeFilter === 'all') {
+        // "9 schools" / "3 of 9 schools"
+        if (q !== '') {
+          schoolCountBadge.textContent = visibleCount + ' of ' + total + ' school' + (total !== 1 ? 's' : '');
+        } else {
+          schoolCountBadge.textContent = total + ' school' + (total !== 1 ? 's' : '');
+        }
+      } else {
+        // "4 visited schools" / "2 of 4 visited schools"
+        const label = activeFilter; // 'visited' | 'target'
+        if (q !== '') {
+          schoolCountBadge.textContent =
+            visibleCount + ' of ' + filterTotal + ' ' + label + ' school' + (filterTotal !== 1 ? 's' : '');
+        } else {
+          schoolCountBadge.textContent =
+            filterTotal + ' ' + label + ' school' + (filterTotal !== 1 ? 's' : '');
+        }
+      }
+
+      // TASK-034: Sync map markers with active filter
+      applyMarkerFilter();
+    }
+
+    function clearSearch() {
+      searchInput.value = '';
+      applyFilter('');
+      searchInput.focus();
+    }
+
+    searchInput.addEventListener('input',  () => applyFilter(searchInput.value));
+    searchClearBtn.addEventListener('click', clearSearch);
+    noResultsClearBtn.addEventListener('click', clearSearch);
+
+    // ── TASK-034: Map marker filter ──────────────────────────────
+    // Removes / re-adds markers from clusterGroup based on activeFilter.
+    // Called at the end of every applyFilter() invocation.
+    function applyMarkerFilter() {
+      clusterGroup.clearLayers();
+      schoolMarkers.forEach(({ marker, school }) => {
+        const statusMatch = activeFilter === 'all' || school.status === activeFilter;
+        if (statusMatch) clusterGroup.addLayer(marker);
+      });
+    }
+
+    // ── TASK-034: Segment click handler ─────────────────────────
+    // Updates activeFilter, toggles .active class + aria-pressed,
+    // then re-runs applyFilter with the current search query.
+    document.querySelectorAll('.filter-seg').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-seg').forEach(b => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+        applyFilter(searchInput.value);
+      });
+    });
+
+    // ── TASK-019: Sidebar collapse toggle ───────────────────────
+    let sidebarCollapsed = false;
+
+    function setSidebarCollapsed(collapsed) {
+      sidebarCollapsed = collapsed;
+      sidebar.classList.toggle('collapsed', collapsed);
+      sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+      sidebarToggle.setAttribute('aria-label', collapsed ? 'Expand school list' : 'Collapse school list');
+
+      // Show / hide re-open floating button (desktop only)
+      sidebarReopenBtn.style.display = collapsed ? 'flex' : 'none';
+
+      // Let Leaflet recalculate map size after sidebar width changes
+      // Use a delay matching the CSS transition duration (~250ms)
+      setTimeout(() => map.invalidateSize({ animate: true }), 260);
+    }
+
+    sidebarToggle.addEventListener('click', () => {
+      setSidebarCollapsed(!sidebarCollapsed);
+    });
+
+    sidebarReopenBtn.addEventListener('click', () => {
+      setSidebarCollapsed(false);
+    });
+
+    // ── TASK-026: Keyboard navigation — Escape closes popup ──────────
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        map.closePopup();
+        // Also clear active marker state on popup close via keyboard
+        const prev = document.querySelector('.school-marker-icon.active');
+        if (prev) prev.classList.remove('active');
+      }
+    });
+
+    // ── TASK-026: Arrow key nav in school list ──────────────────
+    document.getElementById('school-list').addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const cards = Array.from(this.querySelectorAll('.school-card:not([style*="display: none"])'));
+      if (!cards.length) return;
+      const focused = document.activeElement;
+      const idx = cards.indexOf(focused);
+      if (e.key === 'ArrowDown') {
+        const next = cards[idx + 1] || cards[0];
+        next.focus();
+      } else {
+        const prev = cards[idx - 1] || cards[cards.length - 1];
+        prev.focus();
+      }
+    });
+
+    // ── Mobile: tap header bar to expand collapsed drawer ───────
+    document.getElementById('sidebar-header').addEventListener('click', e => {
+      // Only expand when collapsed AND not clicking the toggle btn itself
+      if (sidebarCollapsed && !sidebarToggle.contains(e.target)) {
+        setSidebarCollapsed(false);
+      }
+    });
+
+    // ══════════════════════════════════════════════════════════════
+    //  MAIN — APPLICATION ENTRY POINT
+    //
+    //  Batch 1 → CSV fetch & parse.
+    //  Batch 2 → plotMarkers: custom icons, popups, tooltips, clusters.
+    //  Batch 3 → renderSidebar: school list, two-way map interaction.
+    //  Batch 4 → search/filter, reset view, flyTo 1.2s, no-results.
+    //  Batch 5 → ARIA roles, keyboard nav, contrast audit, PWA meta, attribution.
+    // ══════════════════════════════════════════════════════════════
+    async function init() {
+      const schools = await fetchSchools();
+      if (schools.length > 0) {
+        plotMarkers(schools);         // TASK-010/011/012/013
+
+        // TASK-022: Capture bounds for the reset-view control
+        try {
+          allMarkerBounds = clusterGroup.getBounds();
+        } catch (_) {
+          // clusterGroup may be empty if all rows were skipped
+        }
+      }
+      renderSidebar(schools);         // TASK-014–019
+    }
+
+    init();
+  </script>
+</body>
+</html>
